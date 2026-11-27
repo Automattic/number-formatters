@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.3.3-alpha] - unreleased
+
+This is an alpha version! The changes listed here are not final.
+
+### Fixed
+- Format numbers in the full WordPress locale rather than its language alone, so a Traditional Chinese site reads 萬 instead of 万 and regional conventions such as en_GB or pt_PT apply.
+
 ## [1.3.2] - 2026-11-17
 ### Fixed
 - Currency formatting: Add the current ISO 4217 codes BYN, MRU, SLE, SSP, STN, VES, XCG and ZWG so they no longer fall back to USD. [#54978]
@@ -219,6 +226,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Initial release
 - Basic number formatting functionality
 
+[1.3.3-alpha]: https://github.com/Automattic/number-formatters/compare/1.3.2...1.3.3-alpha
 [1.3.2]: https://github.com/Automattic/number-formatters/compare/1.3.1...1.3.2
 [1.3.1]: https://github.com/Automattic/number-formatters/compare/1.3.0...1.3.1
 [1.3.0]: https://github.com/Automattic/number-formatters/compare/1.2.12...1.3.0

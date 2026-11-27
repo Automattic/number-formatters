@@ -595,6 +595,32 @@ const numberFormatCompact = ({ numberFormatOptions = {}, ...params }) => numberF
 	}
 });
 // src/create-number-formatters.ts
+const supportedLocales = /* @__PURE__ */ new Map();
+/**
+* The nearest locale `Intl.NumberFormat` supports for a WordPress or browser locale name.
+*
+* WordPress names locales with underscores and its own variants (`zh_TW`, `pt_PT_ao90`). Dropping
+* everything after the language would lose the script: `zh_TW` would format as `zh`, Simplified.
+* So subtags are dropped from the right instead, until the rest is a supported tag.
+*
+* @param locale - The locale name.
+* @return The supported tag, or undefined when no part of the name is supported.
+*/
+function toSupportedLocale(locale) {
+	const known = supportedLocales.get(locale);
+	if (known) return known;
+	const parts = locale.replace(/_/g, "-").split("-");
+	let tag;
+	while (parts.length && tag === void 0) {
+		const candidate = parts.join("-");
+		try {
+			if (Intl.NumberFormat.supportedLocalesOf(candidate).length) tag = candidate;
+		} catch {}
+		parts.pop();
+	}
+	if (tag) supportedLocales.set(locale, tag);
+	return tag;
+}
 /**
 * Creates a NumberFormatters instance that provides number and currency formatting functionality with locale awareness
 * @return {NumberFormatters} A NumberFormatters instance
@@ -604,11 +630,6 @@ function createNumberFormatters() {
 	let geoLocationState;
 	let currencyOverridesState;
 	const setLocale = (locale) => {
-		/**
-		* The `Intl.NumberFormat` constructor fails only when there is a variant, divided by `_`.
-		* These suffixes should be removed. Values like `de-at` or `es-mx`
-		* should all be valid inputs for the constructor.
-		*/
 		localeState = locale;
 	};
 	const setCurrencyOverrides = (overrides) => {
@@ -628,7 +649,15 @@ function createNumberFormatters() {
 	const getBrowserSafeLocale = () => {
 		const localeFromUserSettings = typeof window !== "undefined" ? window.wp?.date?.getSettings?.()?.l10n?.locale : void 0;
 		const localeFromNavigator = typeof window !== "undefined" ? window?.navigator?.language : void 0;
-		return (localeState ?? (localeFromUserSettings || localeFromNavigator) ?? "en").split("_")[0];
+		for (const candidate of [
+			localeState,
+			localeFromUserSettings,
+			localeFromNavigator
+		]) {
+			const locale = candidate && toSupportedLocale(candidate);
+			if (locale) return locale;
+		}
+		return "en";
 	};
 	const setGeoLocation = (geoLocation) => {
 		geoLocationState = geoLocation;
