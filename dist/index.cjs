@@ -473,6 +473,25 @@ const numberFormatCurrency = ({ number, browserSafeLocale, currency, stripZeros,
 	}, "");
 };
 /**
+* Unicode Bidirectional (Bidi) control marks used by CLDR / Intl.NumberFormat
+* to preserve proper sign positioning in RTL locales:
+* - \u200E: Left-to-Right Mark (LRM)
+* - \u200F: Right-to-Left Mark (RLM)
+* - \u061C: Arabic Letter Mark (ALM)
+*/
+const BIDI_MARKS = [
+	"‎",
+	"‏",
+	"؜"
+];
+/**
+* Checks whether a string represents a Unicode Bidirectional control mark.
+*
+* @param  value - The string value to check.
+* @return {boolean} True if the value is a Bidi control mark.
+*/
+const isBidiMark = (value) => BIDI_MARKS.includes(value);
+/**
 * Returns a formatted price object which can be used to manually render a
 * formatted currency (eg: if you wanted to render the currency symbol in a
 * different font size).
@@ -536,6 +555,8 @@ const getCurrencyObject$1 = ({ number, browserSafeLocale, currency, stripZeros, 
 		signForPositive
 	}).formatToParts(numberAsFloat);
 	let sign = "";
+	let localizedSign = "";
+	let pendingPrefix = "";
 	let symbol = "$";
 	let symbolPosition = "before";
 	let hasAmountBeenSet = false;
@@ -547,33 +568,48 @@ const getCurrencyObject$1 = ({ number, browserSafeLocale, currency, stripZeros, 
 			case "currency":
 				symbol = currencyOverride?.symbol ?? part.value;
 				if (hasAmountBeenSet) symbolPosition = "after";
+				pendingPrefix = "";
 				return;
 			case "group":
 				integer += part.value;
 				hasAmountBeenSet = true;
+				pendingPrefix = "";
 				return;
 			case "decimal":
 				fraction += part.value;
 				hasAmountBeenSet = true;
 				hasDecimalBeenSet = true;
+				pendingPrefix = "";
 				return;
 			case "integer":
 				integer += part.value;
 				hasAmountBeenSet = true;
+				pendingPrefix = "";
 				return;
 			case "fraction":
 				fraction += part.value;
 				hasAmountBeenSet = true;
 				hasDecimalBeenSet = true;
+				pendingPrefix = "";
+				return;
+			case "literal":
+				if (!sign) pendingPrefix += part.value;
+				else if (isBidiMark(part.value) && !localizedSign.includes(part.value)) localizedSign += part.value;
 				return;
 			case "minusSign":
 				sign = "-";
+				localizedSign = pendingPrefix + part.value;
+				pendingPrefix = "";
 				return;
-			case "plusSign": sign = "+";
+			case "plusSign":
+				sign = "+";
+				localizedSign = pendingPrefix + part.value;
+				pendingPrefix = "";
 		}
 	});
 	return {
 		sign,
+		localizedSign,
 		symbol,
 		symbolPosition,
 		integer,
