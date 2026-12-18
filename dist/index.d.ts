@@ -87,6 +87,22 @@ interface NumberFormatCurrencyParams {
    */
   signForPositive?: boolean;
   /**
+   * Only used by `formatCurrency()`. When the result has a sign (`-` or `+`)
+   * but no direction marks, and `textLocale` is right to left, it is wrapped
+   * in Unicode bidi isolation characters (U+2068 FIRST STRONG ISOLATE ...
+   * U+2069 POP DIRECTIONAL ISOLATE), the plain-text equivalent of `<bdi>`, so
+   * a right-to-left page does not move the sign.
+   *
+   * Defaults to true. Set it to false where the string is not displayed as
+   * text, eg: when it will be parsed or compared.
+   */
+  isolateDirection?: boolean;
+  /**
+   * The locale of the text around the amount, which `isolateDirection` checks.
+   * Defaults to `browserSafeLocale`.
+   */
+  textLocale?: string;
+  /**
    * Dynamic currency overrides, typically supplied by the host application
    * (eg: from a remote endpoint) via `setCurrencyOverrides`.
    *
@@ -154,8 +170,8 @@ interface CurrencyObject {
   floatValue: number;
 }
 type FormatNumber = (number: number, options?: Omit<NumberFormatParams, 'browserSafeLocale'>) => string;
-type FormatCurrency = (number: number, currency: string, options?: Omit<NumberFormatCurrencyParams, 'number' | 'currency' | 'browserSafeLocale' | 'geoLocation' | 'currencyOverrides'>) => string;
-type GetCurrencyObject = (number: number, currency: string, options?: Omit<NumberFormatCurrencyParams, 'number' | 'currency' | 'browserSafeLocale' | 'geoLocation' | 'currencyOverrides'>) => CurrencyObject;
+type FormatCurrency = (number: number, currency: string, options?: Omit<NumberFormatCurrencyParams, 'number' | 'currency' | 'browserSafeLocale' | 'geoLocation' | 'currencyOverrides' | 'textLocale'>) => string;
+type GetCurrencyObject = (number: number, currency: string, options?: Omit<NumberFormatCurrencyParams, 'number' | 'currency' | 'browserSafeLocale' | 'geoLocation' | 'currencyOverrides' | 'isolateDirection' | 'textLocale'>) => CurrencyObject;
 declare global {
   interface Window {
     wp?: {
@@ -248,13 +264,14 @@ interface NumberFormatters {
    *
    * If `isSmallestUnit` is set and the number is not an integer, it will be
    * rounded to an integer.
-   * @param  number                  - The number to format.
-   * @param  currency                - The currency to format.
-   * @param  options                 - The options for the formatter.
-   * @param  options.stripZeros      - Whether to strip zeros.
-   * @param  options.isSmallestUnit  - Whether the number is the smallest unit of a currency.
-   * @param  options.signForPositive - Whether to show the sign for positive numbers.
-   * @param  options.forceLatin      - Whether to force the latin locale.
+   * @param  number                   - The number to format.
+   * @param  currency                 - The currency to format.
+   * @param  options                  - The options for the formatter.
+   * @param  options.stripZeros       - Whether to strip zeros.
+   * @param  options.isSmallestUnit   - Whether the number is the smallest unit of a currency.
+   * @param  options.signForPositive  - Whether to show the sign for positive numbers.
+   * @param  options.forceLatin       - Whether to force the latin locale.
+   * @param  options.isolateDirection - Whether to wrap a signed result in bidi isolation characters.
    * @return {string} A formatted string.
    */
   formatCurrency: FormatCurrency;

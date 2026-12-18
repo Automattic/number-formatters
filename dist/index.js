@@ -200,6 +200,56 @@ const defaultCurrencyOverrides = {
 };
 // src/number-format-currency/index.ts
 const debug = debugFactory("number-formatters:number-format-currency");
+const FIRST_STRONG_ISOLATE = "⁨";
+const POP_DIRECTIONAL_ISOLATE = "⁩";
+/**
+* Unicode Bidirectional (Bidi) control marks used by CLDR / Intl.NumberFormat
+* to preserve proper sign positioning in RTL locales:
+* - \u200E: Left-to-Right Mark (LRM)
+* - \u200F: Right-to-Left Mark (RLM)
+* - \u061C: Arabic Letter Mark (ALM)
+*/
+const BIDI_MARKS = [
+	"‎",
+	"‏",
+	"؜"
+];
+/**
+* Checks whether a string represents a Unicode Bidirectional control mark.
+*
+* @param  value - The string value to check.
+* @return {boolean} True if the value is a Bidi control mark.
+*/
+const isBidiMark = (value) => BIDI_MARKS.includes(value);
+const RTL_SCRIPTS = [
+	"Adlm",
+	"Arab",
+	"Hebr",
+	"Nkoo",
+	"Rohg",
+	"Syrc",
+	"Thaa"
+];
+const rtlLocales = /* @__PURE__ */ new Map();
+/**
+* Checks whether a locale is written right to left, from its likely script.
+*
+* @param  locale - The locale to check, eg: `ckb` or `en-US`.
+* @return {boolean} True if the locale's script is right to left.
+*/
+const isRtlLocale = (locale) => {
+	let isRtl = rtlLocales.get(locale);
+	if (isRtl === void 0) {
+		try {
+			const tag = locale.replace(/_/g, "-");
+			isRtl = RTL_SCRIPTS.includes(new Intl.Locale(tag).maximize().script ?? "");
+		} catch {
+			isRtl = false;
+		}
+		rtlLocales.set(locale, isRtl);
+	}
+	return isRtl;
+};
 /**
 * Retrieves the currency override for a given currency.
 *
@@ -421,16 +471,18 @@ function prepareNumberForFormatting(number, currencyPrecision, currency, isSmall
 * @param  params.geoLocation       - The geo location of the user.
 * @param  params.forceLatin        - Whether to force the latin locale.
 * @param  params.currencyOverrides - Dynamic per-currency overrides supplied by the host application.
+* @param  params.isolateDirection  - Whether to wrap a signed result in bidi isolation characters.
+* @param  params.textLocale        - The locale of the text around the amount.
 * @return {string} A formatted string.
 */
-const numberFormatCurrency = ({ number, browserSafeLocale, currency, stripZeros, decimals, isSmallestUnit, signForPositive, geoLocation, forceLatin, currencyOverrides }) => {
+const numberFormatCurrency = ({ number, browserSafeLocale, currency, stripZeros, decimals, isSmallestUnit, signForPositive, geoLocation, forceLatin, currencyOverrides, isolateDirection = true, textLocale = browserSafeLocale }) => {
 	const validCurrency = getValidCurrency(currency, geoLocation, currencyOverrides);
 	const currencyOverride = getCurrencyOverride(validCurrency, geoLocation, currencyOverrides);
 	const validDecimals = getValidDecimals(decimals);
 	const currencyPrecision = getPrecisionForLocaleAndCurrency(browserSafeLocale, validCurrency, forceLatin);
 	if (isSmallestUnit && typeof currencyPrecision === "undefined") throw new Error(`Could not determine currency precision for ${validCurrency} in ${browserSafeLocale}`);
 	const numberAsFloat = prepareNumberForFormatting(number, currencyPrecision ?? 0, validCurrency, isSmallestUnit, currencyOverrides, validDecimals ?? currencyPrecision ?? 0);
-	return getCurrencyFormatter({
+	const parts = getCurrencyFormatter({
 		number: numberAsFloat,
 		currency: validCurrency,
 		browserSafeLocale,
@@ -438,34 +490,19 @@ const numberFormatCurrency = ({ number, browserSafeLocale, currency, stripZeros,
 		stripZeros,
 		decimals: validDecimals,
 		signForPositive
-	}).formatToParts(numberAsFloat).reduce((formatted, part) => {
+	}).formatToParts(numberAsFloat);
+	const formatted = parts.reduce((result, part) => {
 		switch (part.type) {
 			case "currency":
-				if (currencyOverride?.symbol) return formatted + currencyOverride.symbol;
-				return formatted + part.value;
-			default: return formatted + part.value;
+				if (currencyOverride?.symbol) return result + currencyOverride.symbol;
+				return result + part.value;
+			default: return result + part.value;
 		}
 	}, "");
+	const hasSign = parts.some((part) => part.type === "minusSign" || part.type === "plusSign");
+	if (isolateDirection && hasSign && ![...formatted].some(isBidiMark) && isRtlLocale(textLocale)) return FIRST_STRONG_ISOLATE + formatted + POP_DIRECTIONAL_ISOLATE;
+	return formatted;
 };
-/**
-* Unicode Bidirectional (Bidi) control marks used by CLDR / Intl.NumberFormat
-* to preserve proper sign positioning in RTL locales:
-* - \u200E: Left-to-Right Mark (LRM)
-* - \u200F: Right-to-Left Mark (RLM)
-* - \u061C: Arabic Letter Mark (ALM)
-*/
-const BIDI_MARKS = [
-	"‎",
-	"‏",
-	"؜"
-];
-/**
-* Checks whether a string represents a Unicode Bidirectional control mark.
-*
-* @param  value - The string value to check.
-* @return {boolean} True if the value is a Bidi control mark.
-*/
-const isBidiMark = (value) => BIDI_MARKS.includes(value);
 /**
 * Returns a formatted price object which can be used to manually render a
 * formatted currency (eg: if you wanted to render the currency symbol in a
@@ -672,6 +709,20 @@ function createNumberFormatters() {
 		currencyOverridesState = overrides;
 	};
 	/**
+	* Returns the locales to try, in order: the module's, the WP user's and the browser's.
+	*
+	* @return {(string|undefined)[]} The candidate locales, unset ones as `undefined`.
+	*/
+	const getLocaleCandidates = () => {
+		const localeFromUserSettings = typeof window !== "undefined" ? window.wp?.date?.getSettings?.()?.l10n?.locale : void 0;
+		const localeFromNavigator = typeof window !== "undefined" ? window?.navigator?.language : void 0;
+		return [
+			localeState,
+			localeFromUserSettings,
+			localeFromNavigator
+		];
+	};
+	/**
 	* Returns the locale defined on the module instance (through `setLocale`)
 	* or the "fallback locale" if no locale has been set.
 	*
@@ -683,18 +734,18 @@ function createNumberFormatters() {
 	* @return {string} The locale to use for formatting.
 	*/
 	const getBrowserSafeLocale = () => {
-		const localeFromUserSettings = typeof window !== "undefined" ? window.wp?.date?.getSettings?.()?.l10n?.locale : void 0;
-		const localeFromNavigator = typeof window !== "undefined" ? window?.navigator?.language : void 0;
-		for (const candidate of [
-			localeState,
-			localeFromUserSettings,
-			localeFromNavigator
-		]) {
+		for (const candidate of getLocaleCandidates()) {
 			const locale = candidate && toSupportedLocale(candidate);
 			if (locale) return locale;
 		}
 		return "en";
 	};
+	/**
+	* Returns the first locale asked for, even one the browser has no number data for.
+	*
+	* @return {string} The locale the surrounding text is in.
+	*/
+	const getTextLocale = () => getLocaleCandidates().find(Boolean) ?? "en";
 	const setGeoLocation = (geoLocation) => {
 		geoLocationState = geoLocation;
 	};
@@ -722,7 +773,7 @@ function createNumberFormatters() {
 			return String(number);
 		}
 	};
-	const formatCurrency = (number, currency, { stripZeros = false, decimals, isSmallestUnit = false, signForPositive = false, forceLatin = true } = {}) => {
+	const formatCurrency = (number, currency, { stripZeros = false, decimals, isSmallestUnit = false, signForPositive = false, forceLatin = true, isolateDirection = true } = {}) => {
 		return numberFormatCurrency({
 			number,
 			currency,
@@ -733,7 +784,9 @@ function createNumberFormatters() {
 			signForPositive,
 			geoLocation: geoLocationState,
 			forceLatin,
-			currencyOverrides: currencyOverridesState
+			currencyOverrides: currencyOverridesState,
+			isolateDirection,
+			textLocale: getTextLocale()
 		});
 	};
 	const getCurrencyObject = (number, currency, { stripZeros = false, decimals, isSmallestUnit = false, signForPositive = false, forceLatin = true } = {}) => {
